@@ -38,6 +38,9 @@ class MainActivity : Activity(), SensorEventListener {
     private var combo = 0
     private var bestCombo = 0
     private var landed = 0
+    private var totalPoints = 0
+    private var lastRotationDegrees = 0
+    private var lastPoints = 0
     private var playerScore = 0
     private var botScore = 0
     private var gameOver = false
@@ -57,6 +60,7 @@ class MainActivity : Activity(), SensorEventListener {
         val prefs = getSharedPreferences("flipdeck", Context.MODE_PRIVATE)
         coins = prefs.getInt("coins", 120)
         landed = prefs.getInt("landed", 0)
+        totalPoints = prefs.getInt("points", 0)
         bestCombo = prefs.getInt("best", 0)
         selectedSkin = prefs.getInt("skin", 0)
         discovered = prefs.getStringSet("tricks", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -107,6 +111,7 @@ class MainActivity : Activity(), SensorEventListener {
         lastGyroAt = 0L
         val flip = abs(rotationX) + abs(rotationY)
         val spin = abs(rotationZ)
+        lastRotationDegrees = ((flip + spin) * 180f / Math.PI.toFloat()).roundToInt()
         val turns = when {
             flip > 8.0f -> 3
             flip > 5.1f -> 2
@@ -128,13 +133,16 @@ class MainActivity : Activity(), SensorEventListener {
         val clean = gyro == null || flip + spin > 0.65f
         if (clean) {
             currentTrick = name
-            helper = if (turns + spinTurns >= 3) "Huge! That's a high-scoring trick." else "Clean catch. Keep the combo alive."
             landed++
             combo++
             bestCombo = maxOf(combo, bestCombo)
-            coins += if (turns + spinTurns >= 2) 18 else 8
+            lastPoints = 100 + ((lastRotationDegrees - 180).coerceAtLeast(0) / 180) * 50 + ((combo - 1) * 25)
+            totalPoints += lastPoints
+            val coinsEarned = if (turns + spinTurns >= 2) 18 else 8
+            coins += coinsEarned
             discovered.add(name)
-            sessionMessage = "+${if (turns + spinTurns >= 2) 18 else 8} coins earned"
+            helper = "Giro aprox.: ${lastRotationDegrees}° · aterrizaje limpio"
+            sessionMessage = "+$lastPoints PUNTOS  ·  +$coinsEarned monedas"
             if (mode == Mode.SKATE && !gameOver) {
                 playerScore++
                 if (Random.nextInt(100) < 65) botScore++
@@ -143,9 +151,10 @@ class MainActivity : Activity(), SensorEventListener {
             persist()
         } else {
             currentTrick = "Missed the catch"
-            helper = "No rotation detected. Try a relaxed wrist roll."
+            lastPoints = 0
+            helper = "Giro aprox.: ${lastRotationDegrees}° · vuelve a intentarlo"
             combo = 0
-            sessionMessage = "Combo reset — give it another go."
+            sessionMessage = "0 PUNTOS  ·  combo reiniciado"
             if (mode == Mode.SKATE && !gameOver) botScore++
             haptic(false)
         }
@@ -175,7 +184,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     private fun persist() {
         getSharedPreferences("flipdeck", Context.MODE_PRIVATE).edit()
-            .putInt("coins", coins).putInt("landed", landed).putInt("best", bestCombo)
+            .putInt("coins", coins).putInt("landed", landed).putInt("points", totalPoints).putInt("best", bestCombo)
             .putInt("skin", selectedSkin).putStringSet("tricks", discovered).apply()
     }
 
@@ -186,6 +195,9 @@ class MainActivity : Activity(), SensorEventListener {
         botScore = 0
         gameOver = false
         currentTrick = "Ready when you are"
+        lastRotationDegrees = 0
+        lastPoints = 0
+        sessionMessage = "Wrist rolls, clean landings."
         helper = if (gyro == null) "Gyroscope unavailable — tap to demo a landing." else "Keep a secure grip. Roll your wrist, then catch."
         combo = 0
         gameView.invalidate()
@@ -299,11 +311,14 @@ class MainActivity : Activity(), SensorEventListener {
             button(c,"S.K.A.T.E. CHALLENGE","First to five landings vs the bot",456f,"VS",orange)
             rr(c,22f,582f,398f,653f,16f,Color.rgb(42,53,43))
             text(c,"SESSION RECORD",40f,609f,10f,muted,true)
-            text(c,"$landed",40f,634f,23f,Color.WHITE,true)
-            text(c,"TRICKS LANDED",40f,649f,9f,muted)
-            line(c,209f,597f,209f,638f,Color.rgb(73,88,71))
-            text(c,"$bestCombo",236f,634f,23f,lime,true)
-            text(c,"BEST COMBO",236f,649f,9f,muted)
+            text(c,"$landed",40f,634f,21f,Color.WHITE,true)
+            text(c,"TRICKS",40f,649f,8f,muted)
+            line(c,148f,597f,148f,638f,Color.rgb(73,88,71))
+            text(c,"$totalPoints",210f,634f,19f,lime,true,Paint.Align.CENTER)
+            text(c,"TOTAL PUNTOS",210f,649f,8f,muted,false,Paint.Align.CENTER)
+            line(c,272f,597f,272f,638f,Color.rgb(73,88,71))
+            text(c,"$bestCombo",380f,634f,21f,Color.WHITE,true,Paint.Align.RIGHT)
+            text(c,"MEJOR COMBO",380f,649f,8f,muted,false,Paint.Align.RIGHT)
             text(c,"Hold on tight — no tossing needed.",210f,690f,11f,muted,false,Paint.Align.CENTER)
             bottomNav(c, "HOME")
         }
@@ -347,7 +362,12 @@ class MainActivity : Activity(), SensorEventListener {
             text(c,currentTrick,210f,490f,25f,if(currentTrick=="Ready when you are") Color.WHITE else accent,true,Paint.Align.CENTER)
             text(c,helper.take(55),210f,516f,10f,muted,false,Paint.Align.CENTER)
             rr(c,44f,539f,376f,590f,11f,Color.rgb(27,39,41))
-            text(c,if(armed) "MOTION: ${((abs(rotationX)+abs(rotationY)+abs(rotationZ))*30).roundToInt()}°" else "PHONE-SAFE MOTION CONTROLS",210f,570f,10f,muted,true,Paint.Align.CENTER)
+            val motionLabel = if (armed) {
+                "GIRO ACTUAL: ${((abs(rotationX)+abs(rotationY)+abs(rotationZ))*180f/Math.PI.toFloat()).roundToInt()}°"
+            } else {
+                "ÚLTIMO GIRO: ${lastRotationDegrees}°  ·  $totalPoints PTS"
+            }
+            text(c,motionLabel,210f,570f,10f,muted,true,Paint.Align.CENTER)
             rr(c,22f,620f,398f,702f,17f,if(armed) orange else lime)
             text(c,when { gameOver -> "REMATCH"; armed -> "CATCH IT"; else -> "ARM TRICK" },210f,670f,16f,ink,true,Paint.Align.CENTER)
             text(c,when { gameOver -> "Play another first-to-five battle"; armed -> "Tap when the board comes back around"; else -> "Keep a secure grip • wrist roll only" },210f,730f,10f,muted,false,Paint.Align.CENTER)

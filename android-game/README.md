@@ -6,7 +6,7 @@ Prototipo Android nativo, independiente del bundle de parches Facemoji de este r
 
 - Sesión libre con lectura del giroscopio y detección aproximada de flips y shuvits.
 - Batalla local contra un bot, a cinco puntos.
-- Combo, monedas, vibración, trucos descubiertos y progreso guardado en el dispositivo.
+- Puntos por aterrizaje, grados aproximados de giro, combo, monedas, vibración, trucos descubiertos y progreso guardado en el dispositivo.
 - Cuatro estilos de tabla y un libro de trucos.
 - Controles visibles y accesibles, sin conexión ni cuenta.
 
