@@ -27,8 +27,10 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var gyro: Sensor? = null
     private lateinit var gameView: FlipdeckView
-    private var armed = false
+    private var motionActive = false
     private var lastGyroAt = 0L
+    private var motionStartedAt = 0L
+    private var lastMotionAt = 0L
     private var rotationX = 0f
     private var rotationY = 0f
     private var rotationZ = 0f
@@ -78,36 +80,53 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onPause() {
         super.onPause()
         sensorManager.unregisterListener(this)
-        if (armed) finishTrick()
+        motionActive = false
+        lastGyroAt = 0L
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (!armed || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
+        if (event.sensor.type != Sensor.TYPE_GYROSCOPE) return
         val now = event.timestamp
-        if (lastGyroAt != 0L) {
-            val dt = ((now - lastGyroAt) / 1_000_000_000f).coerceIn(0f, 0.08f)
-            rotationX += event.values[0] * dt
-            rotationY += event.values[1] * dt
-            rotationZ += event.values[2] * dt
-            boardAngle += (event.values[0] + event.values[1]) * dt * 48f
-        }
+        val dt = if (lastGyroAt == 0L) 0f else ((now - lastGyroAt) / 1_000_000_000f).coerceIn(0f, 0.08f)
         lastGyroAt = now
+        if (screen != Screen.PLAY || gameOver) return
+
+        val gx = event.values[0]
+        val gy = event.values[1]
+        val gz = event.values[2]
+        val speed = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
+
+        if (!motionActive && speed >= 1.15f) {
+            motionActive = true
+            rotationX = 0f; rotationY = 0f; rotationZ = 0f; boardAngle = 0f
+            motionStartedAt = now
+            lastMotionAt = now
+            currentTrick = "Truco en curso"
+            helper = "Movimiento detectado; deja que termine el giro."
+        }
+
+        if (motionActive) {
+            if (dt > 0f && speed >= 0.30f) {
+                rotationX += gx * dt
+                rotationY += gy * dt
+                rotationZ += gz * dt
+                boardAngle += (gx + gy) * dt * 48f
+            }
+            if (speed >= 0.45f) lastMotionAt = now
+            val quietFor = now - lastMotionAt
+            val duration = now - motionStartedAt
+            if (quietFor >= 280_000_000L || duration >= 2_500_000_000L) {
+                finishTrick()
+            }
+        }
         gameView.invalidate()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
-    private fun armTrick() {
-        armed = true
-        rotationX = 0f; rotationY = 0f; rotationZ = 0f; boardAngle = 0f; lastGyroAt = 0L
-        currentTrick = "Board is in motion"
-        helper = "Roll your wrist, then tap CATCH IT. Don't throw your phone."
-        gameView.invalidate()
-    }
-
     private fun finishTrick() {
-        if (!armed) return
-        armed = false
+        if (!motionActive) return
+        motionActive = false
         lastGyroAt = 0L
         val flip = abs(rotationX) + abs(rotationY)
         val spin = abs(rotationZ)
@@ -124,12 +143,21 @@ class MainActivity : Activity(), SensorEventListener {
             spin > 2.1f -> 1
             else -> 0
         }
-        val name = when {
-            turns == 0 && spinTurns == 0 -> "Nollie Pop"
-            turns > 0 && spinTurns > 0 -> listOf("Varial Flip", "Hardflip", "360 Flip")[((turns + spinTurns) % 3)]
-            spinTurns > 0 -> listOf("Pop Shuvit", "FS Shuvit", "360 Shuvit")[(spinTurns - 1).coerceIn(0, 2)]
-            else -> listOf("Kickflip", "Double Kickflip", "Triple Kickflip")[(turns - 1).coerceIn(0, 2)]
+        val dominantFlip = if (abs(rotationX) >= abs(rotationY)) rotationX else rotationY
+        val heelflipDirection = dominantFlip < 0f
+        val baseTrick = when {
+            turns == 0 && spinTurns == 0 -> "Ollie"
+            turns > 0 && spinTurns > 0 -> when {
+                heelflipDirection -> "Hardflip"
+                spinTurns >= 2 -> "Laser Flip"
+                else -> "Varial Kickflip"
+            }
+            turns > 0 -> if (heelflipDirection) "Heelflip" else "Kickflip"
+            rotationZ < 0f -> "FS Shuvit"
+            else -> "Pop Shuvit"
         }
+        val multiplier = maxOf(1, turns, spinTurns)
+        val name = baseTrick + if (multiplier > 1) " ×$multiplier" else ""
         val clean = gyro == null || flip + spin > 0.65f
         if (clean) {
             currentTrick = name
@@ -140,7 +168,7 @@ class MainActivity : Activity(), SensorEventListener {
             totalPoints += lastPoints
             val coinsEarned = if (turns + spinTurns >= 2) 18 else 8
             coins += coinsEarned
-            discovered.add(name)
+            discovered.add(baseTrick)
             helper = "Giro aprox.: ${lastRotationDegrees}° · aterrizaje limpio"
             sessionMessage = "+$lastPoints PUNTOS  ·  +$coinsEarned monedas"
             if (mode == Mode.SKATE && !gameOver) {
@@ -191,6 +219,10 @@ class MainActivity : Activity(), SensorEventListener {
     private fun play(selected: Mode) {
         mode = selected
         screen = Screen.PLAY
+        motionActive = false
+        motionStartedAt = 0L
+        lastMotionAt = 0L
+        lastGyroAt = 0L
         playerScore = 0
         botScore = 0
         gameOver = false
@@ -198,7 +230,7 @@ class MainActivity : Activity(), SensorEventListener {
         lastRotationDegrees = 0
         lastPoints = 0
         sessionMessage = "Wrist rolls, clean landings."
-        helper = if (gyro == null) "Gyroscope unavailable — tap to demo a landing." else "Keep a secure grip. Roll your wrist, then catch."
+        helper = if (gyro == null) "Giroscopio no disponible: no se pueden detectar trucos." else "No pulses nada: los trucos se detectan solos."
         combo = 0
         gameView.invalidate()
     }
@@ -212,8 +244,8 @@ class MainActivity : Activity(), SensorEventListener {
                 y > 735f -> screen = Screen.GARAGE
             }
             Screen.PLAY -> when {
-                y < 100f -> { armed = false; screen = Screen.HOME }
-                y in 620f..735f -> if (gameOver) play(mode) else if (armed) finishTrick() else armTrick()
+                y < 100f -> { motionActive = false; lastGyroAt = 0L; screen = Screen.HOME }
+                gameOver && y in 620f..735f -> play(mode)
             }
             Screen.BOOK -> if (y < 110f || y > 790f) screen = Screen.HOME
             Screen.GARAGE -> when {
@@ -235,6 +267,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     private inner class FlipdeckView(context: Context) : View(context) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val boardPhoto = android.graphics.BitmapFactory.decodeResource(resources, R.drawable.skateboard_photo)
         private val viewScaleX get() = width / 420f
         private val viewScaleY get() = height / 900f
         private val ink = Color.rgb(15, 22, 27)
@@ -297,15 +330,38 @@ class MainActivity : Activity(), SensorEventListener {
             text(c,title,101f,y+40f,18f,Color.WHITE,true); text(c,sub,101f,y+65f,11f,muted)
             text(c,"↗",370f,y+56f,20f,accent,true,Paint.Align.CENTER)
         }
+        private fun photoCard(c: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
+            rr(c,left,top,right,bottom,radius,Color.rgb(30,40,41))
+            val clip = Path().apply { addRoundRect(RectF(left,top,right,bottom),radius,radius,Path.Direction.CW) }
+            c.save()
+            c.clipPath(clip)
+            val scale = maxOf((right-left)/boardPhoto.width, (bottom-top)/boardPhoto.height)
+            val drawWidth = boardPhoto.width * scale
+            val drawHeight = boardPhoto.height * scale
+            val dst = RectF(
+                (left+right-drawWidth)/2f,
+                (top+bottom-drawHeight)/2f,
+                (left+right+drawWidth)/2f,
+                (top+bottom+drawHeight)/2f
+            )
+            p.alpha = 255; p.shader = null
+            c.drawBitmap(boardPhoto,null,dst,p)
+            p.shader = LinearGradient(left,top,right,top,Color.argb(180,15,22,27),Color.TRANSPARENT,Shader.TileMode.CLAMP)
+            c.drawRect(left,top,right,bottom,p)
+            p.shader = null
+            c.restore()
+            rr(c,36f,251f,171f,278f,9f,Color.argb(185,15,22,27))
+            text(c,"PHOTO DECK  ·  01",48f,269f,9f,Color.WHITE,true)
+            outline(c,left,top,right,bottom,radius,Color.rgb(65,82,79))
+        }
+
         private fun drawHome(c: Canvas) {
             header(c,"STREET SESSION")
             text(c,"YOUR POCKET.",24f,148f,34f,Color.WHITE,true)
             text(c,"YOUR NEXT TRICK.",24f,185f,34f,lime,true)
             text(c,"A tiny skate session, wherever you are.",24f,214f,13f,muted)
-            rr(c,22f,236f,398f,322f,20f,Color.rgb(35,49,51))
-            // Original vector skate deck; no borrowed game art.
-            board(c,212f,282f,0.13f,1.0f)
-            text(c,"WRIST ROLL  ·  CLEAN CATCH",210f,306f,9f,Color.rgb(183,198,187),true,Paint.Align.CENTER)
+            photoCard(c,22f,236f,398f,322f,20f)
+            text(c,"PHOTO SKATE  ·  WRIST ROLL  ·  CLEAN CATCH",210f,306f,9f,Color.WHITE,true,Paint.Align.CENTER)
             text(c,"PICK YOUR SESSION",24f,329f,11f,muted,true)
             button(c,"FREE SKATE","Practice flips & build a combo",344f,"✳",lime)
             button(c,"S.K.A.T.E. CHALLENGE","First to five landings vs the bot",456f,"VS",orange)
@@ -353,26 +409,37 @@ class MainActivity : Activity(), SensorEventListener {
             text(c,if (mode==Mode.SKATE) "BOT  $botScore" else "SESSION",210f,145f,10f,muted,true,Paint.Align.CENTER)
             text(c,if (mode==Mode.SKATE) "FIRST TO FIVE" else "$landed LANDED",210f,171f,15f,Color.WHITE,true,Paint.Align.CENTER)
             text(c,"COINS  ◈ $coins",375f,155f,10f,lime,true,Paint.Align.RIGHT)
-            text(c,if (gyro==null) "TOUCH DEMO" else "MOTION READY",375f,174f,9f,muted,true,Paint.Align.RIGHT)
+            text(c,if (gyro==null) "SIN SENSOR" else "AUTO ON",375f,174f,9f,muted,true,Paint.Align.RIGHT)
             rr(c,22f,196f,398f,516f,20f,Color.rgb(33,47,48))
             p.color=Color.rgb(46,66,63); c.drawCircle(210f,342f,113f,p)
             p.color=Color.rgb(59,80,71); p.style=Paint.Style.STROKE; p.strokeWidth=1f; c.drawCircle(210f,342f,90f,p); p.style=Paint.Style.FILL
-            board(c,210f,338f,if(armed) boardAngle else 0f,0.78f)
+            board(c,210f,338f,if(motionActive) boardAngle else 0f,0.78f)
             val accent=if (currentTrick.contains("Missed")) orange else lime
             text(c,currentTrick,210f,490f,25f,if(currentTrick=="Ready when you are") Color.WHITE else accent,true,Paint.Align.CENTER)
             text(c,helper.take(55),210f,516f,10f,muted,false,Paint.Align.CENTER)
             rr(c,44f,539f,376f,590f,11f,Color.rgb(27,39,41))
-            val motionLabel = if (armed) {
+            val motionLabel = if (motionActive) {
                 "GIRO ACTUAL: ${((abs(rotationX)+abs(rotationY)+abs(rotationZ))*180f/Math.PI.toFloat()).roundToInt()}°"
             } else {
                 "ÚLTIMO GIRO: ${lastRotationDegrees}°  ·  $totalPoints PTS"
             }
             text(c,motionLabel,210f,570f,10f,muted,true,Paint.Align.CENTER)
-            rr(c,22f,620f,398f,702f,17f,if(armed) orange else lime)
-            text(c,when { gameOver -> "REMATCH"; armed -> "CATCH IT"; else -> "ARM TRICK" },210f,670f,16f,ink,true,Paint.Align.CENTER)
-            text(c,when { gameOver -> "Play another first-to-five battle"; armed -> "Tap when the board comes back around"; else -> "Keep a secure grip • wrist roll only" },210f,730f,10f,muted,false,Paint.Align.CENTER)
+            rr(c,22f,620f,398f,702f,17f,if(motionActive) Color.rgb(76,88,48) else panel)
+            text(c,when {
+                gameOver -> if(playerScore>botScore) "¡GANASTE!"
+                    else "FIN DE LA PARTIDA"
+                motionActive -> "GIRO DETECTADO"
+                gyro==null -> "GIROSCOPIO NO DISPONIBLE"
+                else -> "DETECCIÓN AUTOMÁTICA"
+            },210f,660f,14f,if(motionActive) lime else Color.WHITE,true,Paint.Align.CENTER)
+            text(c,when {
+                gameOver -> "Toca aquí para revancha"
+                motionActive -> "Soltando el movimiento para puntuar…"
+                gyro==null -> "Este teléfono no puede leer giros"
+                else -> "Haz el movimiento con el teléfono bien sujeto"
+            },210f,684f,10f,muted,false,Paint.Align.CENTER)
             text(c,sessionMessage,210f,775f,11f,Color.rgb(177,196,180),true,Paint.Align.CENTER)
-            text(c,"Tap ARM, roll your wrist, tap CATCH. Never throw your phone.",210f,843f,10f,Color.rgb(100,119,119),false,Paint.Align.CENTER)
+            text(c,"Detecta el giro y puntúa solo. No sueltes el teléfono.",210f,843f,10f,Color.rgb(100,119,119),false,Paint.Align.CENTER)
         }
         private fun drawBook(c: Canvas) {
             header(c,"TRICKBOOK",false)

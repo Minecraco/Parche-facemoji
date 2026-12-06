@@ -4,9 +4,11 @@ Prototipo Android nativo, independiente del bundle de parches Facemoji de este r
 
 ## Qué incluye
 
-- Sesión libre con lectura del giroscopio y detección aproximada de flips y shuvits.
-- Batalla local contra un bot, a cinco puntos.
+- Foto original de una tabla de skate en la pantalla principal.
+- Detección continua por giroscopio: inicia al mover el teléfono y cierra el truco al terminar el giro, sin botón de captura.
+- Clasificación aproximada de kickflips, heelflips, shuvits y combinaciones, con multiplicador ×2/×3 según las vueltas detectadas.
 - Puntos por aterrizaje, grados aproximados de giro, combo, monedas, vibración, trucos descubiertos y progreso guardado en el dispositivo.
+- Batalla local contra un bot, a cinco puntos.
 - Cuatro estilos de tabla y un libro de trucos.
 - Controles visibles y accesibles, sin conexión ni cuenta.
 
@@ -24,4 +26,4 @@ El APK de depuración queda en `android-game/app/build/outputs/apk/debug/app-deb
 
 ## Controles seguros
 
-Entra en **Free Skate**, toca **Arm Trick**, haz un giro suave de muñeca con el teléfono bien sujeto y toca **Catch It**. No lances ni sueltes el teléfono: el original usa una mecánica de lanzamiento, pero este prototipo la sustituye por un control deliberadamente más seguro. Si el dispositivo no tiene giroscopio, **Catch It** registra un aterrizaje de demostración para poder probar la interfaz.
+Entra en **Free Skate** y haz un giro suave de muñeca con el teléfono bien sujeto; el juego detecta el movimiento y puntúa el aterrizaje automáticamente. No lances ni sueltes el teléfono: el original usa una mecánica de lanzamiento, pero este prototipo la sustituye por un control deliberadamente más seguro. Si el teléfono no tiene giroscopio, la detección de trucos no está disponible.
