@@ -5,6 +5,8 @@
 Parches [Morphe](https://morphe.software) en español para **Facemoji AI Emoji Keyboard**
 (`com.simejikeyboard`), el teclado con emojis, fuentes y temas de Nexileap.
 
+> **Prototipo de juego Android:** en [`android-game/`](android-game/) hay un proyecto nativo independiente inspirado en juegos de trucos de skate controlados por movimiento. No forma parte de los parches Facemoji ni reutiliza el código o los recursos de Skate-It!.
+
 ### Cómo usar estos parches
 
 Añade esta fuente a Morphe Manager con el botón de abajo, o manualmente con la URL
